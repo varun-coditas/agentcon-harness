@@ -2,7 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import type { LLM, LLMResponse, Message, Tool, ToolCall } from "./types.js";
 
-const DEFAULT_MODEL = "claude-sonnet-4-5-20250929";
+// Swap to taste. Opus 4.7 is stronger at agent loops but ~5x the price.
+const DEFAULT_MODEL = "claude-sonnet-4-6";
 
 /** Options for the Anthropic adapter. */
 export interface AnthropicLLMOptions {
