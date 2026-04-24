@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createAnthropicLLM } from "./llm.js";
+import { createOpenRouterLLM } from "./llm.js";
 import { ContextManager } from "./context.js";
 import { Tracer } from "./tracer.js";
 import { Budget } from "./guards.js";
@@ -36,7 +36,7 @@ export async function runEvals(goldens: Golden[]): Promise<void> {
 
     try {
       const result = await runAgent(g.task, {
-        llm: createAnthropicLLM(),
+        llm: createOpenRouterLLM(),
         tools: defaultTools,
         context, tracer, budget,
         maxSteps: 10,

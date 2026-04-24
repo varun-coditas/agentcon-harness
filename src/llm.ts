@@ -1,85 +1,118 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import type { LLM, LLMResponse, Message, Tool, ToolCall } from "./types.js";
 
-// Swap to taste. Opus 4.7 is stronger at agent loops but ~5x the price.
-const DEFAULT_MODEL = "claude-sonnet-4-6";
+const DEFAULT_MODEL = "z-ai/glm-5.1";
+const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 
-/** Options for the Anthropic adapter. */
-export interface AnthropicLLMOptions {
+/** Options for the OpenRouter adapter. */
+export interface OpenRouterLLMOptions {
   apiKey?: string;
   model?: string;
   maxTokens?: number;
+  /** Optional OpenRouter attribution headers. */
+  referer?: string;
+  title?: string;
 }
 
 /**
- * Anthropic-backed LLM adapter.
- * Translates our neutral Message[] + Tool[] into the SDK's shapes and back.
- * This is the ONLY file in the harness that knows Anthropic exists.
+ * OpenRouter-backed LLM adapter. OpenRouter exposes an OpenAI-compatible API,
+ * so this file speaks the `tool_calls` / `tool_call_id` shape, not Anthropic's
+ * content-block format. This is the ONLY file in the harness that knows a
+ * specific provider exists.
  */
-export function createAnthropicLLM(opts: AnthropicLLMOptions = {}): LLM {
-  const client = new Anthropic({ apiKey: opts.apiKey ?? process.env.ANTHROPIC_API_KEY });
+export function createOpenRouterLLM(opts: OpenRouterLLMOptions = {}): LLM {
+  const apiKey = opts.apiKey ?? process.env.OPENROUTER_API_KEY;
+  if (!apiKey) throw new Error("OPENROUTER_API_KEY not set (put it in .env.local or export it)");
   const model = opts.model ?? DEFAULT_MODEL;
   const maxTokens = opts.maxTokens ?? 4096;
 
   return {
     async complete(messages: Message[], tools: Tool[]): Promise<LLMResponse> {
-      const system = messages.find(m => m.role === "system")?.content ?? "";
-      const conv = messages.filter(m => m.role !== "system");
+      const oaiMessages = messages.map(toOpenAIMessage);
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const anthropicMessages: any[] = [];
-      for (const m of conv) {
-        if (m.role === "user") {
-          anthropicMessages.push({ role: "user", content: m.content });
-        } else if (m.role === "assistant") {
+      const oaiTools = tools.map(t => ({
+        type: "function" as const,
+        function: {
+          name: t.name,
+          description: t.description,
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const blocks: any[] = [];
-          if (m.content) blocks.push({ type: "text", text: m.content });
-          for (const tc of m.toolCalls ?? []) {
-            blocks.push({ type: "tool_use", id: tc.id, name: tc.name, input: tc.args });
-          }
-          anthropicMessages.push({ role: "assistant", content: blocks });
-        } else if (m.role === "tool") {
-          anthropicMessages.push({
-            role: "user",
-            content: [{ type: "tool_result", tool_use_id: m.toolCallId!, content: m.content }],
-          });
-        }
-      }
-
-      const anthropicTools = tools.map(t => ({
-        name: t.name,
-        description: t.description,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        input_schema: zodToJsonSchema(t.schema, { target: "openApi3" }) as any,
+          parameters: zodToJsonSchema(t.schema, { target: "openApi3" }) as any,
+        },
       }));
 
-      const res = await client.messages.create({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const body: Record<string, any> = {
         model,
+        messages: oaiMessages,
         max_tokens: maxTokens,
-        system,
-        messages: anthropicMessages,
-        tools: anthropicTools.length ? anthropicTools : undefined,
-      });
+      };
+      if (oaiTools.length) body.tools = oaiTools;
 
-      let content = "";
-      const toolCalls: ToolCall[] = [];
-      for (const block of res.content) {
-        if (block.type === "text") content += block.text;
-        else if (block.type === "tool_use") {
-          toolCalls.push({ id: block.id, name: block.name, args: block.input });
-        }
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": opts.referer ?? "https://github.com/varun/agentcon-harness",
+        "X-Title": opts.title ?? "agentcon-harness",
+      };
+
+      const res = await fetch(OPENROUTER_URL, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        throw new Error(`OpenRouter ${res.status} ${res.statusText}: ${await res.text()}`);
       }
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = (await res.json()) as any;
+      const choice = data?.choices?.[0]?.message;
+      if (!choice) throw new Error(`OpenRouter: empty response: ${JSON.stringify(data)}`);
+
+      const content: string = choice.content ?? "";
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const toolCalls: ToolCall[] = (choice.tool_calls ?? []).map((tc: any) => ({
+        id: tc.id,
+        name: tc.function?.name,
+        args: parseArgs(tc.function?.arguments),
+      }));
 
       return {
         content,
         toolCalls,
         usage: {
-          inputTokens: res.usage.input_tokens,
-          outputTokens: res.usage.output_tokens,
+          inputTokens: data.usage?.prompt_tokens ?? 0,
+          outputTokens: data.usage?.completion_tokens ?? 0,
         },
       };
     },
   };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toOpenAIMessage(m: Message): any {
+  if (m.role === "system" || m.role === "user") {
+    return { role: m.role, content: m.content };
+  }
+  if (m.role === "assistant") {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const out: any = { role: "assistant", content: m.content || null };
+    if (m.toolCalls?.length) {
+      out.tool_calls = m.toolCalls.map(tc => ({
+        id: tc.id,
+        type: "function",
+        function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) },
+      }));
+    }
+    return out;
+  }
+  // role === "tool"
+  return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
+}
+
+function parseArgs(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw ?? {};
+  const trimmed = raw.trim();
+  if (!trimmed) return {};
+  try { return JSON.parse(trimmed); } catch { return { _raw: trimmed }; }
 }

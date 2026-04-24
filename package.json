@@ -5,13 +5,12 @@
   "type": "module",
   "description": "A minimal, teaching-grade agent harness. Built for AgentCon Pune 2026.",
   "scripts": {
-    "agent": "tsx src/index.ts",
-    "evals": "tsx evals/run.ts",
+    "agent": "tsx --env-file-if-exists=.env.local src/index.ts",
+    "evals": "tsx --env-file-if-exists=.env.local evals/run.ts",
     "build": "tsc",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.30.1",
     "zod": "^3.23.8",
     "zod-to-json-schema": "^3.23.5"
   },

@@ -1,4 +1,4 @@
-import { createAnthropicLLM } from "./llm.js";
+import { createOpenRouterLLM } from "./llm.js";
 import { ContextManager } from "./context.js";
 import { Tracer } from "./tracer.js";
 import { Budget } from "./guards.js";
@@ -38,7 +38,7 @@ async function main() {
   const context = new ContextManager({ systemPrompt: SYSTEM_PROMPT });
 
   const result = await runAgent(task, {
-    llm: createAnthropicLLM(),
+    llm: createOpenRouterLLM(),
     tools: defaultTools,
     context, tracer, budget,
     maxSteps: 15,

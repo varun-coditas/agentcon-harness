@@ -12,7 +12,9 @@ The loop is ~30 lines. Everything else is what makes the loop survivable.
 
 ```bash
 npm install
-export ANTHROPIC_API_KEY=sk-ant-...
+
+# put your key in .env.local (gitignored) OR export it in your shell
+echo "OPENROUTER_API_KEY=sk-or-v1-..." > .env.local
 
 # single task
 npm run agent -- "list the files in the current directory and tell me what this project is"
@@ -21,12 +23,15 @@ npm run agent -- "list the files in the current directory and tell me what this 
 npm run evals
 ```
 
+Default model: `z-ai/glm-5.1` via OpenRouter. Swap to any OpenRouter-supported
+model by passing `{ model: "..." }` to `createOpenRouterLLM()` in `src/index.ts`.
+
 ## Project layout
 
 ```
 src/
   types.ts      # shared contracts — interfaces and typed errors only
-  llm.ts        # Anthropic SDK adapter (the ONLY provider-aware file)
+  llm.ts        # OpenRouter adapter (the ONLY provider-aware file)
   tools.ts      # defineTool + file_read, file_write, list_dir (sandboxed to workdir)
   context.ts    # ContextManager — holds running history
   tracer.ts     # per-step structured logger, pretty + JSONL

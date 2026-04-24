@@ -154,13 +154,13 @@ npm run agent -- "list the files here and summarize what this project is"
 
 **Action:** open `src/llm.ts`.
 
-> "This is the only file in the harness that knows Anthropic exists. That's on purpose.
+> "This is the only file in the harness that knows a specific provider exists. That's on purpose.
 >
-> It does exactly two translations. Neutral `Message[]` into Anthropic's funny content-block format — text blocks and tool_use blocks on the assistant side, tool_result blocks on the user side. And back the other way: their response into our `LLMResponse`.
+> We're talking to OpenRouter — one endpoint, OpenAI-compatible, 300+ models behind it. The model we're running today is `z-ai/glm-5.1`. Could be Claude, could be GPT, could be a local Llama — one line change.
 >
-> Schemas go through `zod-to-json-schema`. That's it. Eighty-ish lines.
+> This file does exactly two translations. Our neutral `Message[]` into OpenAI's `tool_calls` / `tool_call_id` shape. And back the other way — their response into our `LLMResponse`. Schemas go through `zod-to-json-schema`. No SDK — just `fetch`. Ninety-ish lines.
 >
-> When you want to add OpenAI, Gemini, a local Llama — you write an `llm-openai.ts` with the same `LLM` interface. Everything upstream works unchanged."
+> When you want to swap provider, you write `llm-bedrock.ts` with the same `LLM` interface. Everything upstream works unchanged. That's the value of the contract we defined in file one."
 
 ---
 
@@ -211,7 +211,7 @@ npm run agent -- "list the files here and summarize what this project is"
 Run through these the morning of the talk:
 
 - [ ] `npm install` in a fresh clone works
-- [ ] `ANTHROPIC_API_KEY` is in your shell (paste it before the talk, do NOT type it on stage)
+- [ ] `.env.local` has `OPENROUTER_API_KEY=...` (NEVER screen-share the file)
 - [ ] `npm run agent -- "list the files here and summarize what this project is"` produces a clean trace
 - [ ] `npm run evals` passes 3/3 in under 60 seconds
 - [ ] `git log --oneline` shows the six progressive-disclosure commits in order
@@ -239,7 +239,13 @@ If the Anthropic API is flaky or the WiFi at the venue is bad:
 > The `LLM` interface returns a full `LLMResponse`. To stream, you'd change that to return an async iterator of deltas and have the tracer emit per-delta events. Everything else stays. Would add maybe 40 lines.
 
 **"What about prompt caching?"**
-> Anthropic-specific optimization. Goes into `llm.ts` — you tag the system block and the early messages with `cache_control`. Costs nothing at the loop level; saves 50–90% on input tokens in practice.
+> Goes into `llm.ts`. On OpenRouter it's provider-dependent — Anthropic models via OR accept `cache_control` markers on the messages you want cached. Costs nothing at the loop level; saves 50–90% on input tokens for long system prompts.
+
+**"Why OpenRouter?"**
+> One endpoint, 300+ models, OpenAI-compatible schema, per-call model choice. For teaching — it means swapping model is one string. For production — you get fallback routing and a single billing surface. The harness doesn't care; the adapter is one file.
+
+**"Why GLM-5.1?"**
+> Cheap, fast, surprisingly capable at tool use. The talk is about the harness, not the model — any function-calling model will do. Swap the string, done.
 
 **"Why zod?"**
 > Because the boundary between the model and your code is untyped text until something validates it. zod gives us one-line schemas and one-line failures that we can feed back to the model. Any validator that generates JSON schema would work.
