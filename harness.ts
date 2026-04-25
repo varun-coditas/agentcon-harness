@@ -4,6 +4,7 @@
 // The loop is ~20 lines (see `run`). Everything else is logging so the
 // audience can see what's actually being sent and received.
 
+import { execSync } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline/promises";
 
@@ -41,6 +42,18 @@ const tools: any = {
       return `wrote ${content.length} bytes to ${path}`;
     },
   },
+
+  // run_command: {
+  //   description: "Run a command and return the output.",
+  //   parameters: {
+  //     type: "object", required: ["command"],
+  //     properties: { command: { type: "string" } },
+  //   },
+  //   run: ({ command }: any) => {
+  //     const output = execSync(command).toString();
+  //     return output;
+  //   },
+  // },
 };
 
 const toolSpec = Object.entries(tools).map(([name, t]: any) => ({
