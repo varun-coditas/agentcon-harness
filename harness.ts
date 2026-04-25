@@ -5,6 +5,7 @@
 // audience can see what's actually being sent and received.
 
 import fs from "node:fs";
+import readline from "node:readline/promises";
 
 const MODEL = "z-ai/glm-5.1";
 const URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -47,6 +48,15 @@ const toolSpec = Object.entries(tools).map(([name, t]: any) => ({
   function: { name, description: t.description, parameters: t.parameters },
 }));
 
+// Ask the human y/N. Used to gate read_file before we hand the model file contents.
+async function confirm(prompt: string): Promise<boolean> {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const ans = await rl.question(prompt);
+    return ans.trim().toLowerCase().startsWith("y");
+  } finally { rl.close(); }
+}
+
 // One LLM call. Returns just the parts we care about — not the full provider JSON.
 async function callLLM(messages: any[]) {
   const res = await fetch(URL, {
@@ -87,9 +97,15 @@ async function run(task: string) {
 
     messages.push({ role: "assistant", content: msg.content || null, tool_calls: msg.tool_calls });
     for (const tc of msg.tool_calls) {
-      const args = JSON.parse(tc.function.arguments || "{}");
-      const result = tools[tc.function.name].run(args);
-      console.log(`  ran:  ${tc.function.name} → ${result}`);
+      let result: string;
+      if (tc.function.name === "read_file" && !(await confirm(`\n? allow read_file ${tc.function.arguments}? [y/N] `))) {
+        result = "ERROR: user denied permission to read this file";
+        console.log(`  denied: ${tc.function.name}`);
+      } else {
+        const args = JSON.parse(tc.function.arguments || "{}");
+        result = tools[tc.function.name].run(args);
+        console.log(`  ran:  ${tc.function.name} → ${result}`);
+      }
       messages.push({ role: "tool", tool_call_id: tc.id, content: result });
     }
   }
